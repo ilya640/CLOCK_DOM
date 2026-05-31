@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="ru">
+
+<head>
+    <meta charset="UTF-8">
+    <title>CLOCK_DOM — стрелочные часы</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            background: #2b2b2b;
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-family: sans-serif;
+            padding: 20px;
+            overflow-x: auto;
+        }
+        
+        .panel {
+            text-align: center;
+            background: #3a3f44;
+            padding: 20px 30px;
+            border-radius: 16px;
+        }
+        
+        .panel input {
+            width: 150px;
+            padding: 8px;
+            font-size: 1rem;
+            text-align: center;
+            border: none;
+            border-radius: 20px;
+            outline: none;
+        }
+        
+        .panel button {
+            margin-top: 15px;
+            padding: 6px 20px;
+            font-size: 1rem;
+            background: #ffb347;
+            border: none;
+            border-radius: 30px;
+            cursor: pointer;
+        }
+        
+        .clock-box {
+            display: none;
+            position: relative;
+            margin: 0 auto;
+        }
+        
+        .clock-face {
+            position: relative;
+            margin: 0 auto;
+            overflow: visible;
+        }
+        
+        canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            display: block;
+            pointer-events: none;
+        }
+        
+        .numbers {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+        }
+        
+        .num {
+            position: absolute;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 50%;
+            background: #2e7d32;
+            color: rgb(0, 0, 0);
+            font-weight: bold;
+            transform: translate(-50%, -50%);
+        }
+        
+        .digital {
+            position: absolute;
+            font-family: monospace;
+            font-style: italic;
+            font-weight: bold;
+            color: #1f2a2e;
+            text-align: center;
+            white-space: nowrap;
+            transform: translateX(-50%);
+            background: transparent;
+        }
+    </style>
+</head>
+
+<body>
+
+    <div class="panel" id="panel">
+        <div>Диаметр часов (px): <span style="font-size:0.8rem;">200–800</span></div>
+        <input type="text" id="diameterInput" placeholder="400" inputmode="numeric">
+        <div><button id="buildBtn">Построить часы</button></div>
+    </div>
+
+    <div class="clock-box" id="clockBox">
+        <div class="clock-face" id="clockFace">
+            <canvas id="handsCanvas"></canvas>
+            <div class="numbers" id="numbersDiv"></div>
+            <div class="digital" id="digitalTime">00:00:00</div>
+        </div>
+    </div>
+
+    <script>
+        (function() {
+
+            const MIN_D = 200;
+            const MAX_D = 800;
+            const RAD_FACTOR = 0.78; // удаление цифр от центра (доля радиуса)
+            const NUM_SIZE_FACTOR = 0.11; // диаметр кружка цифры (доля диаметра)
+            const DIGITAL_Y_FACTOR = 0.18; // отступ времени от верхнего края (доля диаметра)
+            const DIGITAL_FONT_FACTOR = 0.055;
+
+
+            const HOUR_LEN = 0.45;
+            const MIN_LEN = 0.62;
+            const SEC_LEN = 0.72;
+            const HOUR_W = 0.035;
+            const MIN_W = 0.025;
+            const SEC_W = 0.012;
+            const DOT_SIZE = 0.025;
+            const BORDER_WIDTH_FACTOR = 0.03; // толщина ободка циферблата (доля диаметра)
+
+            let interval = null;
+            let currDia = 400;
+            let canvas, ctx, numbersContainer, digitalSpan, faceDiv;
+
+            const panel = document.getElementById('panel');
+            const clockBox = document.getElementById('clockBox');
+            const diameterInput = document.getElementById('diameterInput');
+            const buildBtn = document.getElementById('buildBtn');
+
+            function formatTime(date) {
+                const hh = String(date.getHours()).padStart(2, '0');
+                const mm = String(date.getMinutes()).padStart(2, '0');
+                const ss = String(date.getSeconds()).padStart(2, '0');
+                return `${hh}:${mm}:${ss}`;
+            }
+
+
+            function drawHands(now) {
+                const d = currDia;
+                const r = d / 2;
+                const cx = r,
+                    cy = r;
+                ctx.clearRect(0, 0, d, d);
+
+                const borderWidth = d * BORDER_WIDTH_FACTOR;
+                const drawRadius = r - borderWidth / 2;
+
+
+                ctx.beginPath();
+                ctx.arc(cx, cy, drawRadius, 0, 2 * Math.PI);
+                ctx.fillStyle = '#e6b422';
+                ctx.fill();
+                ctx.strokeStyle = '#b87c1c';
+                ctx.lineWidth = borderWidth;
+                ctx.stroke();
+
+
+                const hours = now.getHours() % 12;
+                const mins = now.getMinutes();
+                const secs = now.getSeconds();
+                const ms = now.getMilliseconds();
+                const hourAngle = (hours * 30 + mins * 0.5) * Math.PI / 180;
+                const minAngle = (mins * 6 + secs * 0.1) * Math.PI / 180;
+                const secAngle = (secs * 6 + ms * 0.006) * Math.PI / 180;
+
+                function drawHand(angle, lenFactor, widthFactor, color) {
+                    const len = r * lenFactor;
+                    ctx.save();
+                    ctx.translate(cx, cy);
+                    ctx.rotate(angle);
+                    ctx.beginPath();
+                    ctx.moveTo(0, 0);
+                    ctx.lineTo(0, -len);
+                    ctx.lineWidth = d * widthFactor;
+                    ctx.lineCap = 'round';
+                    ctx.strokeStyle = color;
+                    ctx.stroke();
+                    ctx.restore();
+                }
+                drawHand(hourAngle, HOUR_LEN, HOUR_W, '#1f2a2e');
+                drawHand(minAngle, MIN_LEN, MIN_W, '#2c3e3f');
+                drawHand(secAngle, SEC_LEN, SEC_W, '#c22d2d');
+
+
+                ctx.beginPath();
+                ctx.arc(cx, cy, d * DOT_SIZE, 0, 2 * Math.PI);
+                ctx.fillStyle = '#2b1e0f';
+                ctx.fill();
+                ctx.beginPath();
+                ctx.arc(cx, cy, d * DOT_SIZE * 0.5, 0, 2 * Math.PI);
+                ctx.fillStyle = '#e0b041';
+                ctx.fill();
+            }
+
+            function tick() {
+                const now = new Date();
+                console.log(now.toString());
+                if (digitalSpan) digitalSpan.textContent = formatTime(now);
+                drawHands(now);
+            }
+
+
+            function buildNumbers() {
+                if (!numbersContainer) return;
+                numbersContainer.innerHTML = '';
+                const d = currDia;
+                const r = d / 2;
+                const cx = r,
+                    cy = r;
+                const radius = r * RAD_FACTOR;
+                const numSize = d * NUM_SIZE_FACTOR;
+                const fontSize = numSize * 0.55;
+                for (let i = 1; i <= 12; i++) {
+                    const angle = (i * 30 - 90) * Math.PI / 180;
+                    const x = cx + Math.cos(angle) * radius;
+                    const y = cy + Math.sin(angle) * radius;
+                    const div = document.createElement('div');
+                    div.className = 'num';
+                    div.textContent = i;
+                    div.style.left = x + 'px';
+                    div.style.top = y + 'px';
+                    div.style.width = numSize + 'px';
+                    div.style.height = numSize + 'px';
+                    div.style.fontSize = fontSize + 'px';
+                    numbersContainer.appendChild(div);
+                }
+            }
+
+            function placeDigital() {
+                if (!digitalSpan) return;
+                const d = currDia;
+                const cx = d / 2;
+                const topY = d * DIGITAL_Y_FACTOR;
+                digitalSpan.style.left = cx + 'px';
+                digitalSpan.style.top = topY + 'px';
+                digitalSpan.style.fontSize = (d * DIGITAL_FONT_FACTOR) + 'px';
+            }
+
+            function buildClock(diameter) {
+                let dia = Math.floor(diameter);
+                if (isNaN(dia)) dia = 400;
+                dia = Math.min(MAX_D, Math.max(MIN_D, dia));
+                currDia = dia;
+                diameterInput.value = dia;
+
+                if (interval) clearInterval(interval);
+
+                panel.style.display = 'none';
+                clockBox.style.display = 'block';
+
+                faceDiv = document.getElementById('clockFace');
+                faceDiv.style.width = dia + 'px';
+                faceDiv.style.height = dia + 'px';
+
+                canvas = document.getElementById('handsCanvas');
+                canvas.width = dia;
+                canvas.height = dia;
+                canvas.style.width = dia + 'px';
+                canvas.style.height = dia + 'px';
+                ctx = canvas.getContext('2d');
+
+                numbersContainer = document.getElementById('numbersDiv');
+                numbersContainer.style.width = dia + 'px';
+                numbersContainer.style.height = dia + 'px';
+
+                digitalSpan = document.getElementById('digitalTime');
+
+                buildNumbers();
+                placeDigital();
+
+                tick();
+                interval = setInterval(tick, 1000);
+            }
+
+            function onBuild() {
+                let raw = diameterInput.value.trim();
+                let val = parseInt(raw, 10);
+                if (isNaN(val)) val = 400;
+                buildClock(val);
+            }
+
+            buildBtn.addEventListener('click', onBuild);
+            diameterInput.addEventListener('keypress', (e) => {
+                if (e.key === 'Enter') onBuild();
+            });
+            diameterInput.addEventListener('input', function() {
+                this.value = this.value.replace(/[^0-9]/g, '');
+            });
+        })();
+    </script>
+</body>
+
+</html>
